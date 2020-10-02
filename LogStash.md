@@ -136,7 +136,7 @@ The pipeline.ordered setting in logstash.yml gives you more control over event o
 
 auto automatically enables ordering if the pipeline.workers setting is also set to 1. true will enforce ordering on the pipeline and prevent logstash from starting if there are multiple workers. false will disable the processing required to preserve order. Ordering will not be guaranteed, but you save the processing cost required to preserve order.
 
-Java pipeline initialization timeedit
+Java pipeline initialization time
 The Java pipeline initialization time appears in the startup logs at INFO level. Initialization time is the time it takes to compile the pipeline config and instantiate the compiled execution for all workers.
 
 Reserved fields in Logstash eventsedit
@@ -162,5 +162,42 @@ logstash.yml, pipelines.yml, jvm.options, log4j2.properties, startup.options
 
 
 
+Logging APIs:
+Retrieve list of logging configurations:
+http://localhost:9600/_node/logging?pretty
+
+Updating logging levels without restarting logstash dynamically:
+`curl -XPUT 'localhost:9600/_node/logging?pretty' -H 'Content-Type: application/json' -d'
+{
+    "logger.logstash.outputs.elasticsearch" : "DEBUG"
+}`
+
+To reset dynamic changes of logging: All logging levels will revert to the values specified in the log4j2.properties file.
+`curl -XPUT 'localhost:9600/_node/logging/reset?pretty'`
+
+Slowlog:  adds the ability to log when a specific  event takes an abnormal amount of time to make its way through the pipeline. 
+
+What happens during a controlled shutdown:
+Logstash performs several steps before it can safely shutdown. It mush:
+Stop all input, filter and output plugins
+Process all in-flight events
+Terminate the Logstash process.
+
+Following can affect the shutdown process:
+An input plugin receiving data at slow pace.
+A slow filter like a Ruby filter executing sleep(10000) or an Elasticsearch filter that is executing a very heavy query.
+A disconnected output plugin that is waiting to reconnect to flush in-flight events.
+
+
+Logstash has a stall detection mechanism that analyzes the behavior of the pipeline and plugins during shutdown. This mechanism produces periodic information about the count of inflight events in internal queues and a list of busy worker threads.
+
+To enable Logstash to forcibly terminate in the case of a stalled shutdown, use the --pipeline.unsafe_shutdown flag when you start Logstash.
+
+
+Unsafe shutdowns, force-kills of the Logstash process, or crashes of the Logstash process for any other reason may result in data loss (unless you’ve enabled Logstash to use persistent queues). Shut down Logstash safely whenever possible.
+
+
+The persistent queue directory is self-contained and can be read by a new Logstash instance running the same pipeline. You can safely shut down the original Logstash instance, spin up a new instance, and set path.queue in the logstash.yml settings file to point to the original queue directory.
+Keep in mind that only one Logstash instance can write to path.queue. You cannot have the original instance and the new instance writing to the queue at the same time.
 
 
