@@ -77,5 +77,90 @@ The Filebeat client is a lightweight, resource-friendly tool that collects logs 
 to get list of plugins installed with logstash:
 `logstash-plugin list`
 
+To Verify configuration:
+logstash -f logstashconfig.conf --config.test_and_exit
+
+To enable automatic config reloading.
+logstash -f logstashconfig.conf --config.reload.automatic
+
+
+The geoip plugin configuration requires you to specify the name of the source field that contains the IP address to look up. In this example, the clientip field contains the IP address.
+
+Since filters are evaluated in sequence, make sure that the geoip section is after the grok section of the configuration file and that both the grok and geoip sections are nested within the filter section.
+
+The Logstash pipeline can index the data into an Elasticsearch cluster. 
+
+output {
+    elasticsearch {
+        hosts => [ "localhost:9200" ]
+    }
+}
+
+
+
+
+### How LogStash Works:
+The Logstash event processing pipeline has three stages: inputs → filters → outputs. Inputs generate events, filters modify them, and outputs ship them elsewhere. Inputs and outputs support codecs that enable you to encode or decode the data as it enters or exits the pipeline without having to use a separate filter.
+
+Input: file, syslog,redis, beats
+Filters: grok, mutate, drop, clone, geoip etc
+grok: parse and structure arbitrary text. Grok is currently the best way in Logstash to parse unstructured log data into something structured and queryable. With 120 patterns built-in to Logstash, it’s more than likely you’ll find one that meets your needs!
+mutate: perform general transformations on event fields. You can rename, remove, replace, and modify fields in your events.
+drop: drop an event completely, for example, debug events.
+clone: make a copy of an event, possibly adding or removing fields.
+geoip: add information about geographical location of IP addresses (also displays amazing charts in Kibana!)
+Output: elasticsearch, file, graphite, statsd
+Codecs: basically stream filters that can operate as part of an input or output.Codecs enable you to easily separate the transport of your messages from the serialization process. Popular codecs include json, msgpack, and plain (text).
+
+json: encode or decode data in the JSON format.
+multiline: merge multiple-line text events such as java exception and stacktrace messages into a single event.
+
+
+### Execution Model:
+The Logstash event processing pipeline coordinates the execution of inputs, filters, and outputs.
+
+Each input stage in the Logstash pipeline runs in its own thread. Inputs write events to a central queue that is either in memory (default) or on disk. Each pipeline worker thread takes a batch of events off this queue, runs the batch of events through the configured filters, and then runs the filtered events through any outputs. The size of the batch and number of pipeline worker threads are configurable (see Tuning and Profiling Logstash Performance).
+
+By default, Logstash uses in-memory bounded queues between pipeline stages (input → filter and filter → output) to buffer events. If Logstash terminates unsafely, any events that are stored in memory will be lost. To help prevent data loss, you can enable Logstash to persist in-flight events to disk. See Persistent Queues for more information.
+
+### Processing Details:
+Event orderingedit
+By design and by default, Logstash does not guarantee event order. Reordering can occur in two places:
+
+Events within a batch can be reordered during filter processing.
+In-flight batches can be reordered when one or more batches are processed faster than others.
+When maintaining event order is important, use a single worker and set pipeline.ordered ⇒ true. This approach ensures that batches are computed one-after-the-other, and that events maintain their order within the batch.
+
+pipeline.ordered settingedit
+The pipeline.ordered setting in logstash.yml gives you more control over event ordering for single worker pipelines.
+
+auto automatically enables ordering if the pipeline.workers setting is also set to 1. true will enforce ordering on the pipeline and prevent logstash from starting if there are multiple workers. false will disable the processing required to preserve order. Ordering will not be guaranteed, but you save the processing cost required to preserve order.
+
+Java pipeline initialization timeedit
+The Java pipeline initialization time appears in the startup logs at INFO level. Initialization time is the time it takes to compile the pipeline config and instantiate the compiled execution for all workers.
+
+Reserved fields in Logstash eventsedit
+Some fields in Logstash events are reserved, or are required to adhere to a certain shape. Using these fields can cause runtime exceptions when the event API or plugins encounter incompatible values.
+@metadata: Java-based Plugin API: value is an org.logstash.ConvertedMap.
+
+In serialized form (such as JSON): a key/value map where the keys must be strings and the values are not constrained to a particular type.
+ @timestamp: An object holding representation of a specific moment in time, Java-based Plugin API: value is a java.time.Instant.In serialized form (such as JSON) or when setting with Event#set: an ISO8601-compliant String value is acceptable.
+
+@version: A string, holding an integer value.
+
+tags: An array of distinct strings
+
+Logstash Configuration Files:
+Logstash has two types of configuration files: pipeline configuration files, which define the Logstash processing pipeline, and settings files, which specify options that control Logstash startup and execution.
+
+
+
+
+Settings Filesedit
+The settings files are already defined in the Logstash installation. Logstash includes the following settings files:
+logstash.yml, pipelines.yml, jvm.options, log4j2.properties, startup.options
+
+
+
 
 
