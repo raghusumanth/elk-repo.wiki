@@ -754,7 +754,70 @@ Dec 22 18:28:06 louis rsyslogd: [origin software="rsyslogd" swVersion="4.2.0" x-
 The Logstash Elasticsearch plugins (output, input, filter and monitoring) support authentication and encryption over HTTP.
 
 
+To use Logstash with a secured cluster, you need to configure authentication credentials for Logstash. Logstash throws an exception and the processing pipeline is halted if authentication fails.
 
+If encryption is enabled on the cluster, you also need to enable TLS/SSL in the Logstash configuration.
+In addition to configuring authentication credentials for Logstash, you need to grant authorized users permission to access the Logstash indices.
+
+
+Configuring Logstash to use Basic Authenticationedit
+Logstash needs to be able to manage index templates, create indices, and write and delete documents in the indices it creates.
+
+To set up authentication credentials for Logstash:
+
+Use the the Management > Roles UI in Kibana or the role API to create a logstash_writer role. For cluster privileges, add manage_index_templates and monitor. For indices privileges, add write, create, delete, and create_index.
+
+If you plan to use index lifecycle management, also add manage_ilm for cluster and manage and manage_ilm for indices.
+
+
+POST _xpack/security/role/logstash_writer
+{
+  "cluster": ["manage_index_templates", "monitor", "manage_ilm"], 
+  "indices": [
+    {
+      "names": [ "logstash-*" ], 
+      "privileges": ["write","create","delete","create_index","manage","manage_ilm"]  
+    }
+  ]
+}
+
+Create a logstash_internal user and assign it the logstash_writer role. You can create users from the Management > Users UI in Kibana or through the user API:
+
+
+POST _xpack/security/user/logstash_internal
+{
+  "password" : "x-pack-test-password",
+  "roles" : [ "logstash_writer"],
+  "full_name" : "Internal Logstash User"
+}
+
+
+
+Configure Logstash to authenticate as the logstash_internal user you just created. You configure credentials separately for each of the Elasticsearch plugins in your Logstash .conf file. For example:
+
+input {
+  elasticsearch {
+    ...
+    user => logstash_internal
+    password => x-pack-test-password
+  }
+}
+filter {
+  elasticsearch {
+    ...
+    user => logstash_internal
+    password => x-pack-test-password
+  }
+}
+output {
+  elasticsearch {
+    ...
+    user => logstash_internal
+    password => x-pack-test-password
+  }
+}
+Granting Users Access to the Logstash Indices
+https://www.elastic.co/guide/en/logstash/current/ls-security.html
 
 
 
