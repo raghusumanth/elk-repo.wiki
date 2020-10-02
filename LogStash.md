@@ -200,4 +200,255 @@ Unsafe shutdowns, force-kills of the Logstash process, or crashes of the Logstas
 The persistent queue directory is self-contained and can be read by a new Logstash instance running the same pipeline. You can safely shut down the original Logstash instance, spin up a new instance, and set path.queue in the logstash.yml settings file to point to the original queue directory.
 Keep in mind that only one Logstash instance can write to path.queue. You cannot have the original instance and the new instance writing to the queue at the same time.
 
+Configuring Logstashedit
+To configure Logstash, you create a config file that specifies which plugins you want to use and settings for each plugin. You can reference event fields in a configuration and use conditionals to process events when they meet certain criteria. When you run logstash, you use the -f to specify your config file.
+
+Logstash reads the specified configuration file and outputs to both Elasticsearch and stdout. Note that if you see a message in stdout that reads "Elasticsearch Unreachable" that you will need to make sure Elasticsearch is installed and up and reachable on port 9200. Before we move on to some more complex examples, let’s take a closer look at what’s in a config file.
+
+Structure of a Config File:
+A Logstash config file has a separate section for each type of plugin you want to add to the event processing pipeline. For example:
+
+`# This is a comment. You should use comments to describe
+# parts of your configuration.
+input {
+  ...
+}
+
+filter {
+  ...
+}
+
+output {
+  ...
+}`
+
+Each section contains the configuration options for one or more plugins. If you specify multiple filters, they are applied in the order of their appearance in the configuration file.
+
+
+### Plugin Configuration:
+The configuration of a plugin consists of the plugin name followed by a block of settings for that plugin.
+`input {
+  file {
+    path => "/var/log/messages"
+    type => "syslog"
+  }
+
+  file {
+    path => "/var/log/apache/access.log"
+    type => "apache"
+  }
+}`
+
+Value Typesedit
+A plugin can require that the value for a setting be a certain type, such as boolean, list, or hash. The following value types are supported.
+
+
+Arrayedit
+This type is now mostly deprecated in favor of using a standard type like string with the plugin defining the :list => true property for better type checking. It is still needed to handle lists of hashes or mixed types where type checking is not desired.
+
+Example:
+
+  users => [ {id => 1, name => bob}, {id => 2, name => jane} ]
+Listsedit
+Not a type in and of itself, but a property types can have. This makes it possible to type check multiple values. Plugin authors can enable list checking by specifying :list => true when declaring an argument.
+
+Example:
+
+  path => [ "/var/log/messages", "/var/log/*.log" ]
+  uris => [ "http://elastic.co", "http://example.net" ]
+This example configures path, which is a string to be a list that contains an element for each of the three strings. It also will configure the uris parameter to be a list of URIs, failing if any of the URIs provided are not valid.
+
+Booleanedit
+A boolean must be either true or false. Note that the true and false keywords are not enclosed in quotes.
+
+Example:
+
+  ssl_enable => true
+Bytesedit
+A bytes field is a string field that represents a valid unit of bytes. It is a convenient way to declare specific sizes in your plugin options. Both SI (k M G T P E Z Y) and Binary (Ki Mi Gi Ti Pi Ei Zi Yi) units are supported. Binary units are in base-1024 and SI units are in base-1000. This field is case-insensitive and accepts space between the value and the unit. If no unit is specified, the integer string represents the number of bytes.
+
+Examples:
+
+  my_bytes => "1113"   # 1113 bytes
+  my_bytes => "10MiB"  # 10485760 bytes
+  my_bytes => "100kib" # 102400 bytes
+  my_bytes => "180 mb" # 180000000 bytes
+Codecedit
+A codec is the name of Logstash codec used to represent the data. Codecs can be used in both inputs and outputs.
+
+Input codecs provide a convenient way to decode your data before it enters the input. Output codecs provide a convenient way to encode your data before it leaves the output. Using an input or output codec eliminates the need for a separate filter in your Logstash pipeline.
+
+A list of available codecs can be found at the Codec Plugins page.
+
+Example:
+
+  codec => "json"
+Hashedit
+A hash is a collection of key value pairs specified in the format "field1" => "value1". Note that multiple key value entries are separated by spaces rather than commas.
+
+Example:
+
+match => {
+  "field1" => "value1"
+  "field2" => "value2"
+  ...
+}
+# or as a single line. No commas between entries:
+match => { "field1" => "value1" "field2" => "value2" }
+Numberedit
+Numbers must be valid numeric values (floating point or integer).
+
+Example:
+
+  port => 33
+Passwordedit
+A password is a string with a single value that is not logged or printed.
+
+Example:
+
+  my_password => "password"
+URIedit
+A URI can be anything from a full URL like http://elastic.co/ to a simple identifier like foobar. If the URI contains a password such as http://user:pass@example.net the password portion of the URI will not be logged or printed.
+
+Example:
+
+  my_uri => "http://foo:bar@example.net"
+Pathedit
+A path is a string that represents a valid operating system path.
+
+Example:
+
+  my_path => "/tmp/logstash"
+Stringedit
+A string must be a single character sequence. Note that string values are enclosed in quotes, either double or single.
+
+Escape Sequencesedit
+By default, escape sequences are not enabled. If you wish to use escape sequences in quoted strings, you will need to set config.support_escapes: true in your logstash.yml. When true, quoted strings (double and single) will have this transformation:
+\r , \n, \t ,\\ , \" , \'
+
+
+Commentsedit
+Comments are the same as in perl, ruby, and python. A comment starts with a # character, and does not need to be at the beginning of a line. 
+
+Accessing Event Data and Fields in the Configurationedit
+The logstash agent is a processing pipeline with 3 stages: inputs → filters → outputs. Inputs generate events, filters modify them, outputs ship them elsewhere.
+
+All events have properties. For example, an apache access log would have things like status code (200, 404), request path ("/", "index.html"), HTTP verb (GET, POST), client IP address, etc. Logstash calls these properties "fields."
+
+Some of the configuration options in Logstash require the existence of fields in order to function. Because inputs generate events, there are no fields to evaluate within the input block—​they do not exist yet!
+
+Because of their dependency on events and fields, the following configuration options will only work within filter and output blocks.
+
+Field References: The basic syntax to access a field is [fieldname]. If you are referring to a top-level field, you can omit the [] and simply use fieldname. To refer to a nested field, you specify the full path to that field: [top-level field][nested field].
+For example, the following event has five top-level fields (agent, ip, request, response, ua) and three nested fields (status, bytes, os).
+`{
+  "agent": "Mozilla/5.0 (compatible; MSIE 9.0)",
+  "ip": "192.168.24.44",
+  "request": "/index.html"
+  "response": {
+    "status": 200,
+    "bytes": 52353
+  },
+  "ua": {
+    "os": "Windows 7"
+  }
+}`
+To reference the os field, you specify [ua][os]. To reference a top-level field such as request, you can simply specify the field name.
+sprintf formatedit
+The field reference format is also used in what Logstash calls sprintf format. This format enables you to refer to field values from within other strings. For example, the statsd output has an increment setting that enables you to keep a count of apache logs by status code:
+`output {
+  statsd {
+    increment => "apache.%{[response][status]}"
+  }
+}`
+
+
+Similarly, you can convert the timestamp in the @timestamp field into a string. Instead of specifying a field name inside the curly braces, use the +FORMAT syntax where FORMAT is a time format.
+
+For example, if you want to use the file output to write to logs based on the event’s date and hour and the type field:
+
+`output {
+  file {
+    path => "/var/log/%{type}.%{+yyyy.MM.dd.HH}"
+  }
+}`
+
+Conditionalsedit
+Sometimes you only want to filter or output an event under certain conditions. For that, you can use a conditional.
+
+Conditionals in Logstash look and act the same way they do in programming languages. Conditionals support if, else if and else statements and can be nested.
+
+`if EXPRESSION {
+  ...
+} else if EXPRESSION {
+  ...
+} else {
+  ...
+}`
+
+You can use the following comparison operators:
+
+equality: ==, !=, <, >, <=, >=
+regexp: =~, !~ (checks a pattern on the right against a string value on the left)
+inclusion: in, not in
+The supported boolean operators are:
+
+and, or, nand, xor
+The supported unary operators are:
+
+!
+
+Expressions can be long and complex. Expressions can contain other expressions, you can negate expressions with !, and you can group them with parentheses (...).
+
+For example, the following conditional uses the mutate filter to remove the field secret if the field action has a value of login:
+
+`filter {`
+  `if [action] == "login" {`
+    `mutate { remove_field => "secret" }`
+  `}`
+`}`
+
+You can specify multiple expressions in a single condition:
+
+output {
+  # Send production errors to pagerduty
+  if [loglevel] == "ERROR" and [deployment] == "production" {
+    pagerduty {
+    ...
+    }
+  }
+}
+
+You can use the in operator to test whether a field contains a specific string, key, or list element. Note that the semantic meaning of in can vary, based on the target type. For example, when applied to a string. in means "is a substring of". When applied to a collection type, in means "collection contains the exact value".
+
+
+filter {
+  if [foo] in [foobar] {
+    mutate { add_tag => "field in field" }
+  }
+  if [foo] in "foo" {
+    mutate { add_tag => "field in string" }
+  }
+  if "hello" in [greeting] {
+    mutate { add_tag => "string in field" }
+  }
+  if [foo] in ["hello", "world", "foo"] {
+    mutate { add_tag => "field in list" }
+  }
+  if [missing] in [alsomissing] {
+    mutate { add_tag => "shouldnotexist" }
+  }
+  if !("foo" in ["hello", "world"]) {
+    mutate { add_tag => "shouldexist" }
+  }
+}
+
+
+
+
+
+
+
+
+
 
