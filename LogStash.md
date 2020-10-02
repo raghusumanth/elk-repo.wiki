@@ -1012,6 +1012,156 @@ Here is an example of the collector pattern.
 
 
 
+Reloading the config file:
+You can set Logstash to detect and reload configuration changes automatically.
+
+To enable automatic config reloading, start Logstash with the --config.reload.automatic (or -r) command-line option specified. For example:
+
+bin/logstash -f apache.config --config.reload.automatic
+The --config.reload.automatic option is not available when you specify the -e flag to pass in configuration settings from the command-line.
+
+By default, Logstash checks for configuration changes every 3 seconds. To change this interval, use the --config.reload.interval <interval> option, where interval specifies how often Logstash checks the config files for changes (in seconds).
+
+Note that the unit qualifier (s) is required.
+
+Force reloading the config fileedit
+If Logstash is already running without auto-reload enabled, you can force Logstash to reload the config file and restart the pipeline. Do this by sending a SIGHUP (signal hangup) to the process running Logstash. For example:
+
+kill -SIGHUP 14175
+
+How automatic config reloading works:
+When Logstash detects a change in a config file, it stops the current pipeline by stopping all inputs, and it attempts to create a new pipeline that uses the updated configuration. After validating the syntax of the new configuration, Logstash verifies that all inputs and outputs can be initialized (for example, that all required ports are open). If the checks are successful, Logstash swaps the existing pipeline with the new pipeline. If the checks fail, the old pipeline continues to function, and the errors are propagated to the console.
+
+During automatic config reloading, the JVM is not restarted. The creating and swapping of pipelines all happens within the same process.
+
+Changes to grok pattern files are also reloaded, but only when a change in the config file triggers a reload (or the pipeline is restarted).
+
+In general, Logstash is not watching or monitoring any configuration files used or referenced by inputs, filters or outputs.
+
+Plugins that prevent automatic reloadingedit
+Input and output plugins usually interact with OS resources. In some circumstances those resources can’t be released without a restart. For this reason some plugins can’t be simply updated and this prevents pipeline reload.
+
+The stdin input plugin, for example, prevents reloading for these reasons.
+
+
+Managing Multiline Events:
+
+Several use cases generate events that span multiple lines of text. In order to correctly handle these multiline events, Logstash needs to know how to tell which lines are part of a single event.
+
+Multiline event processing is complex and relies on proper event ordering. The best way to guarantee ordered log processing is to implement the processing as early in the pipeline as possible.
+
+The multiline codec is the preferred tool for handling multiline events in the Logstash pipeline. The multiline codec merges lines from a single input using a simple set of rules.
+
+
+If you are using a Logstash input plugin that supports multiple hosts, such as the beats input plugin, you should not use the multiline codec to handle multiline events. Doing so may result in the mixing of streams and corrupted event data. In this situation, you need to handle multiline events before sending the event data to Logstash.
+
+The most important aspects of configuring the multiline codec are the following:
+
+The pattern option specifies a regular expression. Lines that match the specified regular expression are considered either continuations of a previous line or the start of a new multiline event. You can use grok regular expression templates with this configuration option.
+The what option takes two values: previous or next. The previous value specifies that lines that match the value in the pattern option are part of the previous line. The next value specifies that lines that match the value in the pattern option are part of the following line.* The negate option applies the multiline codec to lines that do not match the regular expression specified in the pattern option.
+See the full documentation for the multiline codec plugin for more information on configuration options.
+
+Examples of Multiline Codec Configurationedit
+The examples in this section cover the following use cases:
+
+Combining a Java stack trace into a single event
+Combining C-style line continuations into a single event
+Combining multiple lines from time-stamped events
+Java Stack Tracesedit
+Java stack traces consist of multiple lines, with each line after the initial line beginning with whitespace, as in this example:
+
+Exception in thread "main" java.lang.NullPointerException
+        at com.example.myproject.Book.getTitle(Book.java:16)
+        at com.example.myproject.Author.getBookTitles(Author.java:25)
+        at com.example.myproject.Bootstrap.main(Bootstrap.java:14)
+To consolidate these lines into a single event in Logstash, use the following configuration for the multiline codec:
+
+input {
+  stdin {
+    codec => multiline {
+      pattern => "^\s"
+      what => "previous"
+    }
+  }
+}
+This configuration merges any line that begins with whitespace up to the previous line.
+
+Line Continuationsedit
+Several programming languages use the \ character at the end of a line to denote that the line continues, as in this example:
+
+printf ("%10.10ld  \t %10.10ld \t %s\
+  %f", w, x, y, z );
+To consolidate these lines into a single event in Logstash, use the following configuration for the multiline codec:
+
+input {
+  stdin {
+    codec => multiline {
+      pattern => "\\$"
+      what => "next"
+    }
+  }
+}
+This configuration merges any line that ends with the \ character with the following line.
+
+Timestampsedit
+Activity logs from services such as Elasticsearch typically begin with a timestamp, followed by information on the specific activity, as in this example:
+
+[2015-08-24 11:49:14,389][INFO ][env                      ] [Letha] using [1] data paths, mounts [[/
+(/dev/disk1)]], net usable_space [34.5gb], net total_space [118.9gb], types [hfs]
+To consolidate these lines into a single event in Logstash, use the following configuration for the multiline codec:
+
+input {
+  file {
+    path => "/var/log/someapp.log"
+    codec => multiline {
+      pattern => "^%{TIMESTAMP_ISO8601} "
+      negate => true
+      what => previous
+    }
+  }
+}
+This configuration uses the negate option to specify that any line that does not begin with a timestamp belongs to the previous line.
+
+
+Glob Pattern Support:
+Logstash supports the following patterns wherever glob patterns are allowed:
+
+*
+Match any file. You can also use an * to restrict other values in the glob. For example, *conf matches all files that end in conf. *apache* matches any files with apache in the name. This pattern does not match hidden files (dot files) on Unix-like operating systems. To match dot files, use a pattern like {*,.*}.
+**
+Match directories recursively.
+?
+Match any one character.
+[set]
+Match any one character in a set. For example, [a-z]. Also supports set negation ([^a-z]).
+{p,q}
+Match either literal p or literal q. The matching literal can be more than one character, and you can specify more than two literals. This pattern is the equivalent to using alternation with the vertical bar in regular expressions (foo|bar).
+\
+Escape the next metacharacter. This means that you cannot use a backslash in Windows as part of a glob. The pattern c:\foo* will not work, so use foo* instead.
+Example Patternsedit
+Here are some common examples of glob patterns:
+
+"/path/to/*.conf"
+Matches config files ending in .conf in the specified path.
+"/var/log/*.log"
+Matches log files ending in .log in the specified path.
+"/var/log/**/*.log"
+Matches log files ending in .log in subdirectories under the specified path.
+"/path/to/logs/{app1,app2,app3}/data.log"
+Matches app log files in the app1, app2, and app3 subdirectories under the specified path.
+
+Converting Ingest Node Pipeline:
+After implementing ingest pipelines to parse your data, you might decide that you want to take advantage of the richer transformation capabilities in Logstash. For example, you may need to use Logstash instead of ingest pipelines if you want to:
+
+Ingest from more inputs. Logstash can natively ingest data from many other sources like TCP, UDP, syslog, and relational databases.
+Use multiple outputs. Ingest node was designed to only support Elasticsearch as an output, but you may want to use more than one output. For example, you may want to archive your incoming data to S3 as well as indexing it in Elasticsearch.
+Take advantage of the richer transformation capabilities in Logstash, such as external lookups.
+Use the persistent queue feature to handle spikes when ingesting data (from Beats and other sources).
+To make it easier for you to migrate your configurations, Logstash provides an ingest pipeline conversion tool. The conversion tool takes the ingest pipeline definition as input and, when possible, creates the equivalent Logstash configuration as output.
+
+
+
+https://www.elastic.co/guide/en/logstash/current/ingest-converter.html
 
 
 
