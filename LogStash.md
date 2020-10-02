@@ -66,4 +66,16 @@ First, let’s test your Logstash installation by running the most basic Logstas
 
 A Logstash pipeline has two required elements, input and output, and one optional element, filter. The input plugins consume data from a source, the filter plugins modify the data as you specify, and the output plugins write the data to a destination.
 
-`bin/logstash -e 'input { stdin { } } output { stdout {} }'`
+`bin/logstash -e input { stdin { } } output { stdout {} }`
+
+
+The -e flag enables you to specify a configuration directly from the command line. Specifying configurations at the command line lets you quickly test configurations without having to edit a file between iterations. The pipeline in the example takes input from the standard input, stdin, and moves that input to the standard output, stdout, in a structured format.
+Logstash adds timestamp and IP address information to the message. 
+
+The Filebeat client is a lightweight, resource-friendly tool that collects logs from files on the server and forwards these logs to your Logstash instance for processing. Filebeat is designed for reliability and low latency. Filebeat has a light resource footprint on the host machine, and the Beats input plugin minimizes the resource demands on the Logstash instance.
+
+to get list of plugins installed with logstash:
+`logstash-plugin list`
+
+
+
