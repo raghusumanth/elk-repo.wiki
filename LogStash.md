@@ -2109,11 +2109,16 @@ When tuning Logstash you may have to adjust the heap size. You can use the Visua
 As long as the GC pattern is acceptable, heap sizes that occasionally increase to the maximum are acceptable. Such heap size spikes happen in response to a burst of large events passing through the pipeline. In general practice, maintain a gap between the used amount of heap memory and the maximum. This document is not a comprehensive guide to JVM GC tuning.
 
 Monitoring Logstash:
-https://www.elastic.co/guide/en/logstash/current/configuring-logstash.html
+Use the Elastic Stack monitoring features to gain insight into the health of Logstash instances running in your environment.
 
+Configuring Monitoring for Logstash:
+Make sure monitoring is enabled on your Elasticsearch cluster. Then configure one of these methods to collect Logstash metrics:
+
+Metricbeat collection. Metricbeat collects monitoring data from your Logstash instance and sends it directly to your monitoring cluster. The benefit of Metricbeat collection is that the monitoring agent remains active even if the Logstash instance does not.
+Legacy collection (deprecated). Legacy collectors send monitoring data to your production cluster.
  
 
-
+https://www.elastic.co/guide/en/logstash/current/node-info-api.html
 
 
 
