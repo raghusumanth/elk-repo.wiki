@@ -1606,15 +1606,375 @@ You can set path.dead_letter_queue in the logstash.yml file to specify a differe
 path.dead_letter_queue: "path/to/data/dead_letter_queue"
 You may not use the same dead_letter_queue path for two different Logstash instances.
 
-File rotationedit
+File rotation:
 Dead letter queues have a built-in file rotation policy that manages the file size of the queue. When the file size reaches a preconfigured threshold, a new file is created automatically.
 
 By default, the maximum size of each dead letter queue is set to 1024mb. To change this setting, use the dead_letter_queue.max_bytes option. Entries will be dropped if they would increase the size of the dead letter queue beyond this setting.
 
 Processing events in the dead letter queue:
-https://www.elastic.co/guide/en/logstash/current/dead-letter-queues.html
+When you are ready to process events in the dead letter queue, you create a pipeline that uses the dead_letter_queue input plugin to read from the dead letter queue. The pipeline configuration that you use depends, of course, on what you need to do. For example, if the dead letter queue contains events that resulted from a mapping error in Elasticsearch, you can create a pipeline that reads the "dead" events, removes the field that caused the mapping issue, and re-indexes the clean events into Elasticsearch.
+
+The following example shows a simple pipeline that reads events from the dead letter queue and writes the events, including metadata, to standard output:
+
+input {
+  dead_letter_queue {
+    path => "/path/to/data/dead_letter_queue" 
+    commit_offsets => true 
+    pipeline_id => "main" 
+  }
+}
+
+output {
+  stdout {
+    codec => rubydebug { metadata => true }
+  }
+}
+
+The path to the top-level directory containing the dead letter queue. This directory contains a separate folder for each pipeline that writes to the dead letter queue. To find the path to this directory, look at the logstash.yml settings file. By default, Logstash creates the dead_letter_queue directory under the location used for persistent storage (path.data), for example, LOGSTASH_HOME/data/dead_letter_queue. However, if path.dead_letter_queue is set, it uses that location instead.
 
 
+When true, saves the offset. When the pipeline restarts, it will continue reading from the position where it left off rather than reprocessing all the items in the queue. You can set commit_offsets to false when you are exploring events in the dead letter queue and want to iterate over the events multiple times.
+
+
+The ID of the pipeline that’s writing to the dead letter queue. The default is "main".
+When the pipeline has finished processing all the events in the dead letter queue, it will continue to run and process new events as they stream into the queue. This means that you do not need to stop your production system to handle events in the dead letter queue.
+
+Events emitted from the dead_letter_queue input plugin plugin will not be resubmitted to the dead letter queue if they cannot be processed correctly.
+
+Reading from a timestamp:
+When you read from the dead letter queue, you might not want to process all the events in the queue, especially if there are a lot of old events in the queue. You can start processing events at a specific point in the queue by using the start_timestamp option. This option configures the pipeline to start processing events based on the timestamp of when they entered the queue:
+
+input {
+  dead_letter_queue {
+    path => "/path/to/data/dead_letter_queue"
+    start_timestamp => "2017-06-06T23:40:37"
+    pipeline_id => "main"
+  }
+}
+For this example, the pipeline starts reading all events that were delivered to the dead letter queue on or after June 6, 2017, at 23:40:37.
+
+Processing Data that has mapping errors:
+the user attempts to index a document that includes geo_ip data, but the data cannot be processed because it contains a mapping error:
+
+{"geoip":{"location":"home"}}
+Indexing fails because the Logstash output plugin expects a geo_point object in the location field, but the value is a string. The failed event is written to the dead letter queue, along with metadata about the error that caused the failure:
+
+
+To process the failed event, you create the following pipeline that reads from the dead letter queue and removes the mapping problem:
+
+input {
+  dead_letter_queue {
+    path => "/path/to/data/dead_letter_queue/" 
+  }
+}
+filter {
+  mutate {
+    remove_field => "[geoip][location]" 
+  }
+}
+output {
+  elasticsearch{
+    hosts => [ "localhost:9200" ] 
+  }
+}
+
+The dead_letter_queue input reads from the dead letter queue.
+The mutate filter removes the problem field called location.
+The clean event is sent to Elasticsearch, where it can be indexed because the mapping issue is resolved
+
+Transforming Data:
+With over 200 plugins in the Logstash plugin ecosystem, it’s sometimes challenging to choose the best plugin to meet your data processing needs. In this section, we’ve collected a list of popular plugins and organized them according to their processing capabilities:
+
+Performing Core Operations
+Deserializing Data
+Extracting Fields and Wrangling Data
+Enriching Data with Lookups
+Also see Filter plugins and Codec plugins for the full list of available data processing plugins.
+
+Performing Core Operations:
+The plugins described in this section are useful for core operations, such as mutating and dropping events.
+
+date filter
+Parses dates from fields to use as Logstash timestamps for events.
+
+The following config parses a field called logdate to set the Logstash timestamp:
+
+filter {
+  date {
+    match => [ "logdate", "MMM dd yyyy HH:mm:ss" ]
+  }
+}
+drop filter
+Drops events. This filter is typically used in combination with conditionals.
+
+The following config drops debug level log messages:
+
+filter {
+  if [loglevel] == "debug" {
+    drop { }
+  }
+}
+fingerprint filter
+Fingerprints fields by applying a consistent hash.
+
+The following config fingerprints the IP, @timestamp, and message fields and adds the hash to a metadata field called generated_id:
+
+filter {
+  fingerprint {
+    source => ["IP", "@timestamp", "message"]
+    method => "SHA1"
+    key => "0123"
+    target => "[@metadata][generated_id]"
+  }
+}
+mutate filter
+Performs general mutations on fields. You can rename, remove, replace, and modify fields in your events.
+
+The following config renames the HOSTORIP field to client_ip:
+
+filter {
+  mutate {
+    rename => { "HOSTORIP" => "client_ip" }
+  }
+}
+The following config strips leading and trailing whitespace from the specified fields:
+
+filter {
+  mutate {
+    strip => ["field1", "field2"]
+  }
+}
+ruby filter
+Executes Ruby code.
+
+The following config executes Ruby code that cancels 90% of the events:
+
+filter {
+  ruby {
+    code => "event.cancel if rand <= 0.90"
+  }
+}
+
+
+Deserializing Data:
+The plugins described in this section are useful for deserializing data into Logstash events.
+
+avro codec
+Reads serialized Avro records as Logstash events. This plugin deserializes individual Avro records. It is not for reading Avro files. Avro files have a unique format that must be handled upon input.
+
+The following config deserializes input from Kafka:
+
+input {
+  kafka {
+    codec => {
+      avro => {
+        schema_uri => "/tmp/schema.avsc"
+      }
+    }
+  }
+}
+...
+csv filter
+Parses comma-separated value data into individual fields. By default, the filter autogenerates field names (column1, column2, and so on), or you can specify a list of names. You can also change the column separator.
+
+The following config parses CSV data into the field names specified in the columns field:
+
+filter {
+  csv {
+    separator => ","
+    columns => [ "Transaction Number", "Date", "Description", "Amount Debit", "Amount Credit", "Balance" ]
+  }
+}
+fluent codec
+Reads the Fluentd msgpack schema.
+
+The following config decodes logs received from fluent-logger-ruby:
+
+input {
+  tcp {
+    codec => fluent
+    port => 4000
+  }
+}
+json codec
+Decodes (via inputs) and encodes (via outputs) JSON formatted content, creating one event per element in a JSON array.
+
+The following config decodes the JSON formatted content in a file:
+
+input {
+  file {
+    path => "/path/to/myfile.json"
+    codec =>"json"
+}
+protobuf codec
+Reads protobuf encoded messages and converts them to Logstash events. Requires the protobuf definitions to be compiled as Ruby files. You can compile them by using the ruby-protoc compiler.
+
+The following config decodes events from a Kafka stream:
+
+input
+  kafka {
+    zk_connect => "127.0.0.1"
+    topic_id => "your_topic_goes_here"
+    codec => protobuf {
+      class_name => "Animal::Unicorn"
+      include_path => ['/path/to/protobuf/definitions/UnicornProtobuf.pb.rb']
+    }
+  }
+}
+xml filter
+Parses XML into fields.
+
+The following config parses the whole XML document stored in the message field:
+
+filter {
+  xml {
+    source => "message"
+  }
+}
+
+Extracting Fields and Wrangling Dataedit
+The plugins described in this section are useful for extracting fields and parsing unstructured data into fields.
+
+dissect filter
+Extracts unstructured event data into fields by using delimiters. The dissect filter does not use regular expressions and is very fast. However, if the structure of the data varies from line to line, the grok filter is more suitable.
+
+For example, let’s say you have a log that contains the following message:
+
+Apr 26 12:20:02 localhost systemd[1]: Starting system activity accounting tool...
+The following config dissects the message:
+
+filter {
+  dissect {
+    mapping => { "message" => "%{ts} %{+ts} %{+ts} %{src} %{prog}[%{pid}]: %{msg}" }
+  }
+}
+
+
+kv filter
+Parses key-value pairs.
+
+For example, let’s say you have a log message that contains the following key-value pairs:
+
+ip=1.2.3.4 error=REFUSED
+The following config parses the key-value pairs into fields:
+
+filter {
+  kv { }
+}
+After the filter is applied, the event in the example will have these fields:
+
+ip: 1.2.3.4
+error: REFUSED
+grok filter
+Parses unstructured event data into fields. This tool is perfect for syslog logs, Apache and other webserver logs, MySQL logs, and in general, any log format that is generally written for humans and not computer consumption. Grok works by combining text patterns into something that matches your logs.
+
+For example, let’s say you have an HTTP request log that contains the following message:
+
+55.3.244.1 GET /index.html 15824 0.043
+The following config parses the message into fields:
+
+filter {
+  grok {
+    match => { "message" => "%{IP:client} %{WORD:method} %{URIPATHPARAM:request} %{NUMBER:bytes} %{NUMBER:duration}" }
+  }
+}
+
+
+Enriching Data with Lookups:
+These plugins can help you enrich data with additional info, such as GeoIP and user agent info:
+
+dns filter
+elasticsearch filter
+geoip filter
+http filter
+jdbc_static filter
+jdbc_streaming filter
+memcached filter
+translate filter
+useragent filter
+Lookup pluginsedit
+dns filter
+The dns filter plugin performs a standard or reverse DNS lookup.
+
+The following config performs a reverse lookup on the address in the source_host field and replaces it with the domain name:
+
+filter {
+  dns {
+    reverse => [ "source_host" ]
+    action => "replace"
+  }
+}
+elasticsearch filter
+The elasticsearch filter copies fields from previous log events in Elasticsearch to current events.
+
+The following config shows a complete example of how this filter might be used. Whenever Logstash receives an "end" event, it uses this Elasticsearch filter to find the matching "start" event based on some operation identifier. Then it copies the @timestamp field from the "start" event into a new field on the "end" event. Finally, using a combination of the date filter and the ruby filter, the code in the example calculates the time duration in hours between the two events.
+
+      if [type] == "end" {
+         elasticsearch {
+            hosts => ["es-server"]
+            query => "type:start AND operation:%{[opid]}"
+            fields => { "@timestamp" => "started" }
+         }
+         date {
+            match => ["[started]", "ISO8601"]
+            target => "[started]"
+         }
+         ruby {
+            code => 'event.set("duration_hrs", (event.get("@timestamp") - event.get("started")) / 3600) rescue nil'
+        }
+      }
+geoip filter
+The geoip filter adds geographical information about the location of IP addresses. For example:
+
+filter {
+  geoip {
+    source => "clientip"
+  }
+}
+After the geoip filter is applied, the event will be enriched with geoip fields. For example:
+
+filter {
+  geoip {
+    source => "clientip"
+  }
+}
+http filter
+The http filter integrates with external web services/REST APIs, and enables lookup enrichment against any HTTP service or endpoint. This plugin is well suited for many enrichment use cases, such as social APIs, sentiment APIs, security feed APIs, and business service APIs.
+jdbc_static filter
+The jdbc_static filter enriches events with data pre-loaded from a remote database.
+
+The following example fetches data from a remote database, caches it in a local database, and uses lookups to enrich events with data cached in the local database.
+
+ueries an external database to fetch the dataset that will be cached locally.
+
+
+Defines the columns, types, and indexes used to build the local database structure. The column names and types should match the external database.
+
+
+Performs lookup queries on the local database to enrich the events.
+
+
+Specifies the event field that will store the looked-up data. If the lookup returns multiple columns, the data is stored as a JSON object within the field.
+
+
+Takes data from the JSON object and stores it in top-level event fields for easier analysis in Kibana.
+
+jdbc_streaming filter
+The jdbc_streaming filter enriches events with database data.
+
+The following example executes a SQL query and stores the result set in a field called country_details:
+memcached filter
+The memcached filter enables key/value lookup enrichment against a Memcached object caching system. It supports both read (GET) and write (SET) operations. It is a notable addition for security analytics use cases.
+translate filter
+The translate filter replaces field contents based on replacement values specified in a hash or file. Currently supports these file types: YAML, JSON, and CSV.
+
+The following example takes the value of the response_code field, translates it to a description based on the values specified in the dictionary, and then removes the response_code field from the event:
+
+useragent filter
+The useragent filter parses user agent strings into fields.
+
+The following example takes the user agent string in the agent field, parses it into user agent fields, and adds the user agent fields to a new field called user_agent. It also removes the original agent field:
+After the filter is applied, the event will be enriched with user agent fields. For example:
 
 
 
