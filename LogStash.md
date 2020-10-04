@@ -2118,7 +2118,125 @@ Metricbeat collection. Metricbeat collects monitoring data from your Logstash in
 Legacy collection (deprecated). Legacy collectors send monitoring data to your production cluster.
  
 
-https://www.elastic.co/guide/en/logstash/current/node-info-api.html
+bin/logstash-plugin list 
+bin/logstash-plugin list --verbose 
+bin/logstash-plugin list '*namefragment*' 
+bin/logstash-plugin list --group output 
+
+Adding a plugin:
+bin/logstash-plugin install logstash-input-github
+Updating a plugin:
+Plugins have their own release cycles and are often released independently of Logstash’s core release cycle. Using the update subcommand you can get the latest version of the plugin
+
+bin/logstash-plugin update 
+bin/logstash-plugin update logstash-input-github 
+
+Removing a plugin:
+bin/logstash-plugin remove logstash-input-github
+
+Advanced: Adding a locally built-in plugin
+In some cases, you may want to install plugins which are not yett released and not hosted on RubyGems.org. Logstash provides you the option to install a locally built plugin which is packaged as a ruby gem. Using a file location:
+
+bin/logstash-plugin install /path/to/logstash-output-kafka-1.0.0.gem
+Advanced: Using --path.pluginsedit
+Using the Logstash --path.plugins flag, you can load a plugin source code located on your file system. Typically this is used by developers who are iterating on a custom plugin and want to test it before creating a ruby gem.
+
+The path needs to be in a specific directory hierarchy: PATH/logstash/TYPE/NAME.rb, where TYPE is inputs filters, outputs or codecs and NAME is the name of the plugin.
+
+# supposing the code is in /opt/shared/lib/logstash/inputs/my-custom-plugin-code.rb
+bin/logstash --path.plugins /opt/shared/lib
+
+
+### Generating Plugins:
+You can now create your own Logstash plugin in seconds! The generate subcommand of bin/logstash-plugin creates the foundation for a new Logstash plugin with templatized files. It creates the correct directory structure, gemspec files, and dependencies so you can start adding custom code to process data with Logstash.
+
+Example Usage
+
+bin/logstash-plugin generate --type input --name xkcd --path ~/ws/elastic/plugins
+--type: Type of plugin - input, filter, output, or codec
+--name: Name for the new plugin
+--path: Directory path where the new plugin structure will be created. If not specified, it will be created in the current directory.
+
+
+Offline Plugin Management:
+The Logstash plugin manager provides support for preparing offline plugin packs that you can use to install Logstash plugins on systems that don’t have Internet access.
+
+This procedure requires a staging machine running Logstash that has access to a public or private Rubygems server. The staging machine downloads and packages all the files and dependencies required for offline installation.
+
+Building Offline Plugin Packsedit
+An offline plugin pack is a compressed file that contains all the plugins your offline Logstash installation requires, along with the dependencies for those plugins.
+
+To build an offline plugin pack:
+
+Make sure all the plugins that you want to package are installed on the staging server and that the staging server can access the Internet.
+Run the bin/logstash-plugin prepare-offline-pack subcommand to package the plugins and dependencies:
+
+bin/logstash-plugin prepare-offline-pack --output OUTPUT --overwrite [PLUGINS]
+where:
+
+OUTPUT specifies the zip file where the compressed plugin pack will be written. The default file is /LOGSTASH_HOME/logstash-offline-plugins-7.9.2.zip. If you are using 5.2.x and 5.3.0, this location should be a zip file whose contents will be overwritten.
+[PLUGINS] specifies one or more plugins that you want to include in the pack.
+--overwrite specifies if you want to override an existing file at the location
+Examples:
+
+bin/logstash-plugin prepare-offline-pack logstash-input-beats 
+bin/logstash-plugin prepare-offline-pack logstash-filter-* 
+bin/logstash-plugin prepare-offline-pack logstash-filter-* logstash-input-beats 
+
+Packages the Beats input plugin and any dependencies.
+
+
+Uses a wildcard to package all filter plugins and any dependencies.
+
+
+Packages all filter plugins, the Beats input plugin, and any dependencies.
+
+Private Gem Repository:
+The Logstash plugin manager connects to a Ruby gems repository to install and update Logstash plugins. By default, this repository is http://rubygems.org.
+
+Some use cases are unable to use the default repository, as in the following examples:
+
+A firewall blocks access to the default repository.
+You are developing your own plugins locally.
+Airgap requirements on the local system.
+When you use a custom gem repository, be sure to make plugin dependencies available.
+
+Several open source projects enable you to run your own plugin server, among them:
+
+Geminabox
+Gemirro
+Gemfury
+Artifactory
+Editing the Gemfileedit
+The gemfile is a configuration file that specifies information required for plugin management. Each gem file has a source line that specifies a location for plugin content.
+
+By default, the gemfile’s source line reads:
+
+# This is a Logstash generated Gemfile.
+# If you modify this file manually all comments and formatting will be lost.
+
+source "https://rubygems.org"
+To change the source, edit the source line to contain your preferred source, as in the following example:
+
+# This is a Logstash generated Gemfile.
+# If you modify this file manually all comments and formatting will be lost.
+
+source "https://my.private.repository"
+After saving the new version of the gemfile, use plugin management commands normally.
+
+The following links contain further material on setting up some commonly used repositories:
+
+Geminabox
+Artifactory
+Running a rubygems mirror
+
+Event API:
+This section is targeted for plugin developers and users of Logstash’s Ruby filter.
+ Note that Accessing Event Data and Fields in the Configuration data flow in Logstash’s config files — using Field References — is not affected by this change, and will continue to use existing syntax.
+
+Event Object:
+https://www.elastic.co/guide/en/logstash/current/event-api.html
+
 
 
 
